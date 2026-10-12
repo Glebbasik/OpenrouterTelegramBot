@@ -32,13 +32,13 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  @font-face{{font-family:"Roboto Mono";src:url("file://{roboto_mono}") format("truetype");font-weight:100 700;font-style:normal}}
  @font-face{{font-family:"Roboto Mono";src:url("file://{roboto_mono_italic}") format("truetype");font-weight:100 700;font-style:italic}}
  html,body{{margin:0;background:#000}}
- body{{padding:10px;width:{inner}px;color:#fff;
-      font:23px/1.35 "Vollkorn","Noto Sans","DejaVu Sans",sans-serif}}
+ body{{padding:8px;width:{inner}px;color:#fff;
+      font:26px/1.3 "Vollkorn","Noto Sans","DejaVu Sans",sans-serif}}
  #c>*{{margin:0 0 10px}}
  h1,h2,h3{{font-size:1.15em}}
- pre{{background:#1c1c1e;padding:6px;border-radius:6px;white-space:pre-wrap;word-break:break-all;
+ pre{{background:#1c1c1e;padding:8px;border-radius:6px;white-space:pre-wrap;word-break:break-all;
       font-family:"Fira Code","Roboto Mono",monospace}}
- code{{font-size:19px;background:#1c1c1e;border-radius:3px;
+ code{{font-size:21px;background:#1c1c1e;border-radius:3px;
       font-family:"Fira Code","Roboto Mono",monospace}}
  ul,ol{{padding-left:24px}}
  /* таблицы -> карточки: каждая строка блоком, заголовок колонки как подпись */
@@ -46,7 +46,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  thead{{display:none}}
  tr{{border:1px solid #555;border-radius:8px;padding:6px 8px;margin:0 0 10px}}
  td{{padding:3px 0;border:0}}
- .lbl{{color:#8e8e93;font-size:.78em;font-family:"Roboto Mono",monospace}}
+ .lbl{{color:#8e8e93;font-size:.82em;font-family:"Roboto Mono",monospace}}
  .katex{{font-size:1.05em;white-space:nowrap}}
  .katex-display{{margin:6px 0;overflow:visible}}
 </style></head><body><div id="c">{body}</div>
