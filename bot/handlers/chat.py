@@ -1,4 +1,5 @@
 import asyncio
+import io
 import logging
 
 from aiogram import F, Router
@@ -294,13 +295,20 @@ async def cmd_set_model_all(
     await message.answer(f"Model switched to {model} for {len(chats)} users.{note}")
 
 
-@router.message(F.text)
-async def handle_chat(message: Message, history: HistoryStore,
-                      openrouter: OpenRouterClient, renderer: MarkdownRenderer,
-                      max_history: int, system_prompt: str, default_model: str,
-                      free_model: str, owner_id: int) -> None:
+async def _answer(
+    message: Message,
+    user_text: str,
+    history: HistoryStore,
+    openrouter: OpenRouterClient,
+    renderer: MarkdownRenderer,
+    max_history: int,
+    system_prompt: str,
+    default_model: str,
+    free_model: str,
+    owner_id: int,
+) -> None:
     await message.bot.send_chat_action(message.chat.id, "upload_photo")
-    await history.add(message.chat.id, "user", message.text)
+    await history.add(message.chat.id, "user", user_text)
     messages = await history.get_recent(message.chat.id, max_history)
     # модель назначенная админом > модель по умолчанию: у владельца — глобальная/MODEL,
     # у остальных — free-модель (экономим платный лимит)
@@ -337,6 +345,35 @@ async def handle_chat(message: Message, history: HistoryStore,
         )
         if i < n - 1:
             await asyncio.sleep(0.4)  # лимиты Telegram на частоту сообщений
+
+
+@router.message(F.text)
+async def handle_chat(message: Message, history: HistoryStore,
+                      openrouter: OpenRouterClient, renderer: MarkdownRenderer,
+                      max_history: int, system_prompt: str, default_model: str,
+                      free_model: str, owner_id: int) -> None:
+    await _answer(message, message.text, history, openrouter, renderer,
+                  max_history, system_prompt, default_model, free_model, owner_id)
+
+
+@router.message(F.photo)
+async def handle_photo(message: Message, history: HistoryStore,
+                       openrouter: OpenRouterClient, renderer: MarkdownRenderer,
+                       max_history: int, system_prompt: str, default_model: str,
+                       free_model: str, vision_model: str, owner_id: int) -> None:
+    """Фото -> vision-модель извлекает текст -> обычный пайплайн отвечает по нему."""
+    await message.bot.send_chat_action(message.chat.id, "upload_photo")
+    buffer = io.BytesIO()
+    await message.bot.download(message.photo[-1], destination=buffer)  # [−1] — макс. разрешение
+    try:
+        extracted = await openrouter.extract_text(buffer.getvalue(), "image/jpeg")
+    except OpenRouterError as exc:
+        await message.answer(f"Не получилось распознать текст на изображении: {exc}")
+        return
+    # подпись к фото — слова пользователя (например, вопрос), учитываем её перед текстом
+    text = f"{message.caption}\n\n{extracted}" if message.caption else extracted
+    await _answer(message, text, history, openrouter, renderer,
+                  max_history, system_prompt, default_model, free_model, owner_id)
 
 
 @router.callback_query(F.data.startswith("txt:"))

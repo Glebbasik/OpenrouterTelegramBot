@@ -20,3 +20,4 @@ class Settings(BaseSettings):
     system_prompt: str = ""
     system_prompt_file: str = ""
     free_model: str = "openrouter/free"  # дефолт для всех, кроме владельца
+    vision_model: str = "google/gemma-4-31b-it:free"  # модель для распознавания текста с фото

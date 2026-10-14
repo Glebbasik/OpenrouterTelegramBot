@@ -39,6 +39,7 @@ async def main() -> None:
     openrouter = OpenRouterClient(
         api_key=settings.openrouter_api_key.get_secret_value(),
         model=settings.model,
+        vision_model=settings.vision_model,
     )
 
     bot = Bot(token=settings.tg_token.get_secret_value())
@@ -56,6 +57,7 @@ async def main() -> None:
     dp["system_prompt"] = system_prompt
     dp["default_model"] = settings.model
     dp["free_model"] = settings.free_model
+    dp["vision_model"] = settings.vision_model
     dp["owner_id"] = settings.owner_id
 
     try:
