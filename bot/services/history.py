@@ -84,3 +84,36 @@ class HistoryStore:
             (key, value),
         )
         await self._db.commit()
+
+    def _user_key(self, user_id: int) -> str:
+        return f"user_model:{user_id}"
+
+    async def get_user_model(self, user_id: int) -> str | None:
+        """Модель, назначенная админом конкретному пользователю, или None."""
+        return await self.get_setting(self._user_key(user_id))
+
+    async def set_user_model(self, user_id: int, model: str) -> None:
+        await self.set_setting(self._user_key(user_id), model)
+
+    async def clear_user_model(self, user_id: int) -> None:
+        await self._db.execute(
+            "DELETE FROM settings WHERE key = ?", (self._user_key(user_id),)
+        )
+        await self._db.commit()
+
+    async def list_chats(self) -> list[tuple[int, int, str]]:
+        """(chat_id, число сообщений, последняя активность) для всех, кто писал боту."""
+        async with self._db.execute(
+            "SELECT chat_id, COUNT(*), MAX(created_at) FROM messages "
+            "GROUP BY chat_id ORDER BY MAX(id) DESC"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [(int(c), int(n), ts) for c, n, ts in rows]
+
+    async def list_user_models(self) -> dict[int, str]:
+        """Все назначенные админом модели: {user_id: model}."""
+        async with self._db.execute(
+            "SELECT key, value FROM settings WHERE key LIKE 'user_model:%' ORDER BY key"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return {int(key.rsplit(":", 1)[1]): value for key, value in rows if value}

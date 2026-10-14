@@ -6,7 +6,6 @@ from aiogram import Bot, Dispatcher
 
 from bot.config import Settings
 from bot.handlers import chat
-from bot.middlewares.owner import OwnerOnlyMiddleware
 from bot.services.history import HistoryStore
 from bot.services.openrouter import SYSTEM_PROMPT, OpenRouterClient
 from bot.services.renderer import MarkdownRenderer
@@ -45,8 +44,6 @@ async def main() -> None:
     bot = Bot(token=settings.tg_token.get_secret_value())
     dp = Dispatcher()
 
-    dp.message.middleware(OwnerOnlyMiddleware(settings.owner_id))
-    dp.callback_query.middleware(OwnerOnlyMiddleware(settings.owner_id))
     dp.include_router(chat.router)
 
     renderer = MarkdownRenderer()
@@ -58,6 +55,8 @@ async def main() -> None:
     dp["max_history"] = settings.max_history
     dp["system_prompt"] = system_prompt
     dp["default_model"] = settings.model
+    dp["free_model"] = settings.free_model
+    dp["owner_id"] = settings.owner_id
 
     try:
         await dp.start_polling(bot)

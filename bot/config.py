@@ -19,3 +19,4 @@ class Settings(BaseSettings):
     db_path: str = "data/history.db"
     system_prompt: str = ""
     system_prompt_file: str = ""
+    free_model: str = "openrouter/free"  # дефолт для всех, кроме владельца

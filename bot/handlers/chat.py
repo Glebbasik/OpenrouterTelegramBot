@@ -17,6 +17,11 @@ log = logging.getLogger(__name__)
 RENDER_TIMEOUT = 20
 
 
+def _is_owner(message: Message, owner_id: int) -> bool:
+    """Админские команды доступны только владельцу бота."""
+    return message.from_user is not None and message.from_user.id == owner_id
+
+
 def split_chunks(text: str, limit: int = 4096) -> list[str]:
     chunks: list[str] = []
     while len(text) > limit:
@@ -37,14 +42,21 @@ def text_kb(reply_id: int) -> InlineKeyboardMarkup:
 
 
 @router.message(Command("start"))
-async def cmd_start(message: Message) -> None:
-    await message.answer(
-        "Just send me a message and I'll reply with rendered cards.\n\n"
-        "/model — show or switch the model: /model <model_id>\n"
-        "/models — search available models: /models <substring>\n"
-        "/prompt — show or set the base instructions: /prompt <text>\n"
-        "/clear — clear the chat history"
-    )
+async def cmd_start(message: Message, owner_id: int) -> None:
+    if _is_owner(message, owner_id):
+        await message.answer(
+            "Just send me a message and I'll reply with rendered cards.\n\n"
+            "/model — show or switch the model: /model <model_id>\n"
+            "/models — search available models: /models <substring>\n"
+            "/prompt — show or set the base instructions: /prompt <text>\n"
+            "/set_users_model — set a model for a user: /set_users_model <user_id> <model_id>\n"
+            "/clear — clear the chat history"
+        )
+    else:
+        await message.answer(
+            "Just send me a message and I'll reply with rendered cards.\n\n"
+            "/clear — clear the chat history"
+        )
 
 
 @router.message(Command("clear"))
@@ -59,8 +71,13 @@ async def cmd_model(
     history: HistoryStore,
     openrouter: OpenRouterClient,
     default_model: str,
+    owner_id: int,
     command: CommandObject,
 ) -> None:
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+
     arg = (command.args or "").strip()
     if not arg:
         current = await history.get_setting("model") or default_model
@@ -89,8 +106,13 @@ async def cmd_model(
 async def cmd_models(
     message: Message,
     openrouter: OpenRouterClient,
+    owner_id: int,
     command: CommandObject,
 ) -> None:
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+
     query = (command.args or "").strip().lower()
     available = await openrouter.list_models()
     if not available:
@@ -110,8 +132,13 @@ async def cmd_prompt(
     message: Message,
     history: HistoryStore,
     system_prompt: str,
+    owner_id: int,
     command: CommandObject,
 ) -> None:
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+
     arg = (command.args or "").strip()
     if not arg:
         current = await history.get_setting("system_prompt") or system_prompt
@@ -132,14 +159,158 @@ async def cmd_prompt(
     await message.answer(f"Base instructions updated ({len(arg)} chars).")
 
 
+@router.message(Command("set_users_model"))
+async def cmd_set_users_model(
+    message: Message,
+    history: HistoryStore,
+    openrouter: OpenRouterClient,
+    owner_id: int,
+    command: CommandObject,
+) -> None:
+    """Админ назначает модель OpenRouter конкретному пользователю.
+
+    /set_users_model — список назначенных моделей
+    /set_users_model <user_id> — текущая модель пользователя
+    /set_users_model <user_id> <model_id> — назначить модель
+    /set_users_model <user_id> reset — вернуть модель по умолчанию
+    """
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+
+    parts = (command.args or "").split()
+    if not parts:
+        models = await history.list_user_models()
+        if not models:
+            await message.answer(
+                "No per-user models configured yet.\n"
+                "Usage: /set_users_model <user_id> <model_id>"
+            )
+            return
+        text = "Models per user:\n" + "\n".join(
+            f"• {uid}: {model}" for uid, model in sorted(models.items())
+        )
+        await message.answer(text)
+        return
+
+    try:
+        user_id = int(parts[0])
+    except ValueError:
+        await message.answer(
+            "Usage: /set_users_model <user_id> [<model_id>]\n"
+            "Without a model — shows the current model for the user."
+        )
+        return
+
+    if len(parts) == 1:
+        current = await history.get_user_model(user_id)
+        await message.answer(
+            f"Current model for user {user_id}: "
+            f"{current or '(not set — uses the default model)'}"
+        )
+        return
+
+    model = parts[1]
+    if model.lower() in ("reset", "clear", "default"):
+        await history.clear_user_model(user_id)
+        await message.answer(f"Model for user {user_id} reset — they'll use the default model.")
+        return
+
+    available = await openrouter.list_models()
+    if available and model not in available:
+        hints = [m for m in available if model.lower() in m.lower()][:5]
+        text = f"Model \"{model}\" not found on OpenRouter."
+        if hints:
+            text += "\nDid you mean:\n" + "\n".join(f"• {m}" for m in hints)
+        await message.answer(text)
+        return
+
+    await history.set_user_model(user_id, model)
+    note = "" if available else "\n(could not verify the model list — set without checking)"
+    await message.answer(f"Model for user {user_id} switched to: {model}{note}")
+
+
+@router.message(Command("users"))
+async def cmd_users(message: Message, history: HistoryStore, owner_id: int) -> None:
+    """Админ: список всех, кто пользовался ботом (chat_id, сообщений, последняя активность)."""
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+    chats = await history.list_chats()
+    if not chats:
+        await message.answer("No users yet.")
+        return
+    text = "Users:\n" + "\n".join(
+        f"• {chat_id}: {n} msgs, last {ts}" for chat_id, n, ts in chats
+    )
+    await message.answer(text)
+
+
+@router.message(Command("set_model_all"))
+async def cmd_set_model_all(
+    message: Message,
+    history: HistoryStore,
+    openrouter: OpenRouterClient,
+    owner_id: int,
+    command: CommandObject,
+) -> None:
+    """Админ: назначить одну модель всем, кто пользовался ботом.
+
+    /set_model_all <model_id> — назначить всем
+    /set_model_all reset — сбросить всем на дефолтную
+    """
+    if not _is_owner(message, owner_id):
+        await message.answer("This command is only available to the admin.")
+        return
+
+    model = (command.args or "").strip()
+    if not model:
+        await message.answer("Usage: /set_model_all <model_id>")
+        return
+
+    chats = [c for c, _, _ in await history.list_chats() if c != owner_id]
+    if not chats:
+        await message.answer("No users yet.")
+        return
+
+    if model.lower() in ("reset", "clear", "default"):
+        for chat_id in chats:
+            await history.clear_user_model(chat_id)
+        await message.answer(f"Model reset for {len(chats)} users — they'll use the default.")
+        return
+
+    available = await openrouter.list_models()
+    if available and model not in available:
+        hints = [m for m in available if model.lower() in m.lower()][:5]
+        text = f"Model \"{model}\" not found on OpenRouter."
+        if hints:
+            text += "\nDid you mean:\n" + "\n".join(f"• {m}" for m in hints)
+        await message.answer(text)
+        return
+
+    for chat_id in chats:
+        await history.set_user_model(chat_id, model)
+    note = "" if available else "\n(could not verify the model list — set without checking)"
+    await message.answer(f"Model switched to {model} for {len(chats)} users.{note}")
+
+
 @router.message(F.text)
 async def handle_chat(message: Message, history: HistoryStore,
                       openrouter: OpenRouterClient, renderer: MarkdownRenderer,
-                      max_history: int, system_prompt: str, default_model: str) -> None:
+                      max_history: int, system_prompt: str, default_model: str,
+                      free_model: str, owner_id: int) -> None:
     await message.bot.send_chat_action(message.chat.id, "upload_photo")
     await history.add(message.chat.id, "user", message.text)
     messages = await history.get_recent(message.chat.id, max_history)
-    model = await history.get_setting("model") or default_model
+    # модель назначенная админом > модель по умолчанию: у владельца — глобальная/MODEL,
+    # у остальных — free-модель (экономим платный лимит)
+    user_id = message.from_user.id if message.from_user else message.chat.id
+    model = await history.get_user_model(user_id)
+    if not model:
+        if _is_owner(message, owner_id):
+            model = await history.get_setting("model") or default_model
+        else:
+            model = free_model
     system = await history.get_setting("system_prompt") or system_prompt
     try:
         reply = await openrouter.chat_completion(messages, model=model, system_prompt=system)

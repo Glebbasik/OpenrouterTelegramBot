@@ -47,8 +47,13 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  tr{{border:1px solid #555;border-radius:8px;padding:6px 8px;margin:0 0 10px}}
  td{{padding:3px 0;border:0}}
  .lbl{{color:#8e8e93;font-size:.82em;font-family:"Roboto Mono",monospace}}
- .katex{{font-size:1.05em;white-space:nowrap}}
+ body{{overflow-wrap:anywhere}}
+ /* формулы переносятся по операторам/отношениям, а не вылезают за край */
+ .katex{{font-size:1.05em;white-space:normal}}
  .katex-display{{margin:6px 0;overflow:visible}}
+ .katex-display>.katex{{white-space:normal;text-align:left}}
+ .katex-display>.katex>.katex-html{{display:block;text-align:left}}
+ .katex .base{{margin:2px 0}}
 </style></head><body><div id="c">{body}</div>
 <script>
 document.querySelectorAll("table").forEach(t=>{{
@@ -64,9 +69,10 @@ renderMathInElement(document.getElementById("c"),{{delimiters:[
 // формулы шире экрана: ужать (после загрузки шрифтов KaTeX, иначе замер неверен)
 document.fonts.ready.then(()=>{{
   document.querySelectorAll(".katex").forEach(k=>{{
-    const w=Math.max(k.getBoundingClientRect().width,k.scrollWidth);
     const max=k.closest("tr")?{inner}-18:{inner};
-    if(w>max) k.style.fontSize=Math.max(0.6,1.05*max/w)+"em";
+    const w=k.scrollWidth;
+    // сжимаем только то, что не удалось перенести (неразрывный фрагмент шире экрана)
+    if(w>max) k.style.fontSize=Math.max(0.75,1.05*max/w)+"em";
   }});
   document.title="done";
 }});
